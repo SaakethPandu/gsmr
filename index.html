@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Multiplayer Shooter</title>
+  <style>
+    body { margin: 0; overflow: hidden; background: #111; }
+    canvas { display: block; background: #111; }
+  </style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+// ← Replace this with your Render server URL ↓
+let socket = new WebSocket("https://jhfdfxs.onrender.com");
+
+let playerId;
+let players = {};
+let bullets = [];
+let speed = 5;
+let keys = {};
+let mouse = { x: 0, y: 0 };
+
+document.addEventListener("keydown", e => keys[e.key] = true);
+document.addEventListener("keyup", e => keys[e.key] = false);
+
+canvas.addEventListener("mousemove", e => {
+  mouse.x = e.clientX;
+  mouse.y = e.clientY;
+});
+
+socket.onopen = () => console.log("Connected to server");
+
+socket.onmessage = (event) => {
+  const data = JSON.parse(event.data);
+  if (data.type === "init") {
+    playerId = data.id;
+    players = data.players;
+    bullets = data.bullets || [];
+  }
+  if (data.type === "update") {
+    players = data.players;
+    bullets = data.bullets || [];
+  }
+};
+
+function gameLoop() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  if (!playerId || !players[playerId]) return requestAnimationFrame(gameLoop);
+
+  let player = players[playerId];
+
+  if (!player.alive) {
+    ctx.fillStyle = "red";
+    ctx.font = "50px Arial";
+    ctx.fillText("YOU ARE FINISHED", canvas.width / 2 - 200, canvas.height / 2);
+    return;
+  }
+
+  if (keys["ArrowUp"]) player.y -= speed;
+  if (keys["ArrowDown"]) player.y += speed;
+  if (keys["ArrowLeft"]) player.x -= speed;
+  if (keys["ArrowRight"]) player.x += speed;
+
+  // Shooting toward mouse
+  if (keys[" "]) {
+    let angle = Math.atan2(mouse.y - (player.y + 25), mouse.x - (player.x + 25));
+    let bulletSpeed = 10;
+    let dx = Math.cos(angle) * bulletSpeed;
+    let dy = Math.sin(angle) * bulletSpeed;
+
+    bullets.push({
+      x: player.x + 25,
+      y: player.y + 25,
+      dx: dx,
+      dy: dy,
+      owner: playerId
+    });
+
+    socket.send(JSON.stringify({
+      type: "shoot",
+      x: player.x + 25,
+      y: player.y + 25,
+      dx: dx,
+      dy: dy
+    }));
+
+    keys[" "] = false;
+  }
+
+  socket.send(JSON.stringify({ type: "move", x: player.x, y: player.y }));
+
+  // Draw players
+  for (let id in players) {
+    let p = players[id];
+    ctx.fillStyle = p.color;
+    ctx.fillRect(p.x, p.y, 50, 50);
+
+    ctx.fillStyle = "red";
+    ctx.fillRect(p.x, p.y - 10, 50, 5);
+    ctx.fillStyle = "green";
+    ctx.fillRect(p.x, p.y - 10, 50 * (p.health / 100), 5);
+  }
+
+  // Draw bullets
+  bullets.forEach(bullet => {
+    ctx.fillStyle = "yellow";
+    ctx.beginPath();
+    ctx.arc(bullet.x, bullet.y, 5, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  requestAnimationFrame(gameLoop);
+}
+
+gameLoop();
+</script>
+</body>
+</html>
